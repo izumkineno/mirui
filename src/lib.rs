@@ -106,6 +106,7 @@ pub mod audio;
 pub mod core;
 pub mod ecs;
 pub mod input;
+#[cfg(feature = "preview")]
 pub mod preview;
 pub mod render;
 pub mod surface;
@@ -152,9 +153,7 @@ macro_rules! __mirui_preview_gate {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __mirui_preview_gate {
-    ($($item:item)*) => {
-        $(#[cfg(test)] $item)*
-    };
+    ($($item:item)*) => {};
 }
 
 #[cfg(all(feature = "preview-registry", not(target_arch = "wasm32")))]
@@ -370,6 +369,7 @@ pub mod prelude {
         ScrollChanged, ScrollEndReason, ScrollEnded, ScrollSelectors, ScrollStarted,
     };
     pub use crate::input::event::sim::{SimAction, SimAnchor, SimTimeline};
+    #[cfg(feature = "preview")]
     pub use crate::preview::{PreviewApp, PreviewSpec};
     pub use crate::render::font::FontToken;
     pub use crate::render::path::{Path, PathId};

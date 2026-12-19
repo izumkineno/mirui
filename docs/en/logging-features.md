@@ -86,14 +86,16 @@ The device forwards events after the handshake. It truncates each line at a UTF-
 
 ## Cargo feature matrix and memory footprint {#feature-matrix}
 
-Mirui's default feature set is `default = ["quad-aa", "log-stderr"]` (which pulls in `std`). Always specify `default-features = false` on bare-metal MCUs and enable only the capabilities your target needs:
+Mirui's default feature set is `default = ["quad-aa", "log-stderr", "preview", "complex-shaping"]` (which pulls in `std`). Always specify `default-features = false` on bare-metal MCUs and enable only the capabilities your target needs:
 
 | Feature | Implies | Purpose & Runtime / Footprint Impact |
 | --- | --- | --- |
 | `std` | `critical-section/std`, `web-time`, `libc`/`windows-sys` | Host OS clocks, `RwLock` log registry, file storage |
 | `quad-aa` | *(none)* | Smooth anti-aliasing for 3D-transformed quads (`Fixed64` SDF on `std`, 2×2 supersampling on `no_std`); disable on tight MCUs for hard-edge fills |
+| `complex-shaping` | `textflow-rs/complex-shaping`, `script-arabic`, `script-devanagari`, `script-thai` | OpenType GSUB/GPOS shaping and complex-script providers; disable on embedded builds that only need simple shaping (basic hmtx advances and legacy kerning remain, OpenType substitutions/positioning are skipped) |
+| `embedded-font` | `mirx/embedded-font` | Trusted embedded-font fast path: opens the embedded MIRX container structurally and skips container/FONT payload preflight; enable only for compiler-validated assets |
 | `perf` | *(none)* | Enables internal framework & backend diagnostic probes (`DecisionTrace`, `AdmissionTrace`, `SwRenderer` quad perf, reactive/text-input/lifecycle `trace_fn` hooks, SDL-GPU transfer spans); `FrameTimings`, `PerfReportPlugin`, and `trace_span!` compile even without `perf` |
-| `preview` / `preview-registry` | `preview-registry` implies `preview`, `std`, `linkme` | `#[preview]` metadata and optional link-time preview catalog for hosts and tooling |
+| `preview` / `preview-registry` | `preview-registry` implies `preview`, `std`, `linkme` | `#[preview]` metadata and optional link-time preview catalog for hosts and tooling; tests using `#[preview]` require the `preview` feature |
 | `sync` | *(none)* | Enables `Send + Sync` on `Texture`, `cache::Handle<T>`, `ImageSource`, and `AssetSource` (requires pointer-width atomics) |
 | `persistence` | `serde`, `postcard` | `#[persist]` fields and `PersistencePlugin` automatic binary snapshots |
 | `audio` | *(none)* | Integer `no_std` PCM mixer (`AudioMixer<V>`, `AudioBank`, `AudioPlugin`) |
@@ -108,6 +110,8 @@ Typical `Cargo.toml` profiles by target class:
 ```toml
 # 1. Bare-metal MCU (ESP32-C3 / Cortex-M, smallest Flash & zero log strings)
 mirui = { version = "0.62", default-features = false, features = ["log-max-level-off"] }
+# Add "embedded-font" only when fonts are compiler-validated embedded assets,
+# and enable "complex-shaping" only when Arabic/Devanagari/Thai/OpenType shaping is needed.
 
 # 2. Desktop development with GPU acceleration, profiling, and audio
 mirui = { version = "0.62", features = ["wgpu", "perf", "persistence", "audio"] }

@@ -94,6 +94,18 @@ impl<'a> Reader<'a> {
         Self::open_structural_impl(bytes, options)
     }
 
+    /// Opens a structurally valid container for a trusted embedded asset without
+    /// validating critical payload semantics.
+    ///
+    /// Callers remain responsible for validating any payload they access or
+    /// consuming compiler-validated assets only. Available with the
+    /// `embedded-font` feature; do not use for untrusted runtime containers.
+    #[cfg(feature = "embedded-font")]
+    #[doc(hidden)]
+    pub fn open_embedded_font_container(bytes: &'a [u8]) -> Result<Self, ReadError> {
+        Self::open_structural_with(bytes, &ReadOptions::default())
+    }
+
     fn open_structural_impl(bytes: &'a [u8], options: &ReadOptions) -> Result<Self, ReadError> {
         let (layout, flat) = ContainerLayout::inspect(bytes, Some(bytes.len()), options)?;
         let header = layout.header;

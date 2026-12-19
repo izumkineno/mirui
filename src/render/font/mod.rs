@@ -672,13 +672,26 @@ impl Default for Font {
     /// Opens the embedded ASCII MIRX font at 8 px; clones share its provider.
     #[native(no_panic = "embedded font is validated during asset generation")]
     fn default() -> Self {
-        Self::from_mirx(
-            "default",
-            8,
-            include_bytes!("assets/default.mirx"),
-            &::mirx::reader::PayloadLimits::EMBEDDED,
-        )
-        .expect("embedded font is validated during asset generation")
+        #[cfg(feature = "embedded-font")]
+        {
+            Self::from_embedded_mirx(
+                "default",
+                8,
+                include_bytes!("assets/default.mirx"),
+                &::mirx::reader::PayloadLimits::EMBEDDED,
+            )
+            .expect("embedded font is validated during asset generation")
+        }
+        #[cfg(not(feature = "embedded-font"))]
+        {
+            Self::from_mirx(
+                "default",
+                8,
+                include_bytes!("assets/default.mirx"),
+                &::mirx::reader::PayloadLimits::EMBEDDED,
+            )
+            .expect("embedded font is validated during asset generation")
+        }
     }
 }
 

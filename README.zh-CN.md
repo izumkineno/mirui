@@ -518,11 +518,13 @@ ESP32-C3（RV32IMC 160 MHz，无 FPU）+ ST7735S 128×128 SPI 实测：
 
 ## Feature 开关
 
-默认启用 `["quad-aa", "log-stderr"]`；裸机 MCU 目标请设置 `default-features = false`。
+默认启用 `["quad-aa", "log-stderr", "preview", "complex-shaping"]`；裸机 MCU 目标请设置 `default-features = false`。
 
 | Feature | 能力说明 |
 | --- | --- |
 | `quad-aa` *（默认）* | 3D 变换四边形抗锯齿（`std` 使用 Fixed64 SDF，`no_std` 使用 2×2 超采样） |
+| `complex-shaping` *（默认）* | OpenType GSUB/GPOS shaping 与阿拉伯/天城/泰语复杂脚本提供器（`textflow-rs` scripts）；只跑简单排版的嵌入式目标可关闭（仍保留基础 hmtx 步进与 legacy kerning，跳过 OpenType 字形替换/定位） |
+| `embedded-font` | 受信任内嵌字体快速路径：只做结构校验并打开内嵌 MIRX 容器，跳过容器/FONT payload 预检；仅用于编译器校验过的资源 |
 | `std` | 标准库单调时钟与宿主集成 |
 | `sdl` / `sdl-gpu` | 桌面 SDL2 CPU 帧缓冲 / SDL2 GPU + Lyon 路径三角化 |
 | `wgpu` / `wgpu-android` | 跨平台 GPU 渲染器（`wgpu` + `winit`） |
@@ -533,7 +535,7 @@ ESP32-C3（RV32IMC 160 MHz，无 FPU）+ ST7735S 128×128 SPI 实测：
 | `persistence` | 基于 `serde` + `postcard` 的状态持久化 |
 | `sync` | 跨线程安全的纹理、像素守卫、字节源与缓存句柄 |
 | `perf` | 框架与后端内部诊断探针（`DecisionTrace`、`AdmissionTrace`、`SwRenderer` / 响应式 / SDL-GPU 区间） |
-| `preview` / `preview-registry` | `#[preview]` 元数据与可选的链接期预览注册表（`linkme`、`std`） |
+| `preview` *（默认）* / `preview-registry` | `#[preview]` 元数据与可选的链接期预览注册表（`linkme`、`std`）；使用 `#[preview]` 的测试需启用 `preview` feature |
 | `log-stderr` *（默认）* / `log-nuttx-syslog` / `log-web-console` | 内置标准错误、NuttX syslog 与浏览器控制台日志 Sink |
 | `log-max-level-*` / `log-bridge` / `tracing-bridge` | 编译期日志级别裁剪及 `log` / `tracing` 桥接 |
 

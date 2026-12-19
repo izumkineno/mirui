@@ -518,11 +518,13 @@ ESP32-C3 (RV32IMC 160 MHz, no FPU) + ST7735S 128×128 SPI:
 
 ## Feature Flags
 
-Default features are `["quad-aa", "log-stderr"]`. Bare-metal MCU targets should set `default-features = false`.
+Default features are `["quad-aa", "log-stderr", "preview", "complex-shaping"]`. Bare-metal MCU targets should set `default-features = false`.
 
 | Feature | Adds |
 | --- | --- |
 | `quad-aa` *(default)* | Anti-aliased 3D-transformed quads (Fixed64 SDF on `std`; 2×2 supersample on `no_std`) |
+| `complex-shaping` *(default)* | OpenType GSUB/GPOS shaping and Arabic/Devanagari/Thai complex-script providers (`textflow-rs` scripts); disable on embedded builds that only need simple shaping (basic hmtx advances and legacy kerning remain, OpenType glyph substitutions/positioning are skipped) |
+| `embedded-font` | Trusted embedded-font fast path: opens the embedded MIRX container structurally and skips container/FONT payload preflight; enable only for compiler-validated assets |
 | `std` | Standard library clock and host integrations |
 | `sdl` / `sdl-gpu` | Desktop SDL2 CPU framebuffer / SDL2 GPU + Lyon path tessellation |
 | `wgpu` / `wgpu-android` | Cross-platform GPU renderer (`wgpu` + `winit`) |
@@ -533,7 +535,7 @@ Default features are `["quad-aa", "log-stderr"]`. Bare-metal MCU targets should 
 | `persistence` | `serde` + `postcard` state persistence |
 | `sync` | Thread-safe textures, pixel guards, byte sources, and cache handles |
 | `perf` | Internal framework & backend diagnostic probes (`DecisionTrace`, `AdmissionTrace`, `SwRenderer` / reactive / SDL-GPU spans) |
-| `preview` / `preview-registry` | `#[preview]` metadata and optional link-time preview catalog (`linkme`, `std`) |
+| `preview` *(default)* / `preview-registry` | `#[preview]` metadata and optional link-time preview catalog (`linkme`, `std`); `#[preview]` tests require the `preview` feature |
 | `log-stderr` *(default)* / `log-nuttx-syslog` / `log-web-console` | Built-in stderr, NuttX syslog, and browser console log sinks |
 | `log-max-level-*` / `log-bridge` / `tracing-bridge` | Compile-time log DCE caps and `log`/`tracing` bridges |
 

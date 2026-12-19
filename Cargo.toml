@@ -26,14 +26,14 @@ contract-tests = ["compose_backend_fail", "compose_resource_contracts", "event_t
 mirui-schema = { version = "0.62.0", path = "mirui-schema", features = ["alloc"] }
 mirui-macros = { version = "0.62.0", path = "mirui-macros" }
 mirx = { version = "0.62.0", path = "mirx" }
-textflow-rs = { version = "0.3.4", default-features = false, features = ["alloc", "script-arabic", "script-devanagari", "script-thai"] }
+textflow-rs = { version = "0.3.4", default-features = false, features = ["alloc"] }
 critical-section = { version = "1.2", default-features = false }
 hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
 rustc-hash = { version = "2", default-features = false }
 libm = { version = "0.2", optional = true }
 
 [features]
-default = ["quad-aa", "log-stderr"]
+default = ["quad-aa", "log-stderr", "preview", "complex-shaping"]
 std = ["critical-section/std", "dep:web-time", "dep:libc", "dep:windows-sys"]
 log-stderr = ["std"]
 log-nuttx-syslog = ["std"]
@@ -67,6 +67,12 @@ nuttx = ["dep:libc", "std", "log-nuttx-syslog"]
 perf = []
 preview = []
 preview-registry = ["preview", "std", "dep:linkme"]
+# Full OpenType shaping and complex-script providers (Arabic, Devanagari, Thai).
+# Disable for embedded builds that only need simple Latin/CJK shaping.
+complex-shaping = ["textflow-rs/complex-shaping", "textflow-rs/script-arabic", "textflow-rs/script-devanagari", "textflow-rs/script-thai"]
+# Trusted embedded-font path: structurally opens MIRX containers without running
+# container payload or FONT preflight validation. Only enable for compiler-validated assets.
+embedded-font = ["mirx/embedded-font"]
 sync = []
 persistence = ["dep:serde", "dep:postcard"]
 # Anti-aliasing for 3D-transformed quads. On `std` this uses a Fixed64
@@ -75,7 +81,7 @@ persistence = ["dep:serde", "dep:postcard"]
 # hard-edge binary fill back — embedded targets that can't spare the
 # cycles should `default-features = false`.
 quad-aa = []
-gallery = ["dep:libm"]
+gallery = ["dep:libm", "complex-shaping"]
 audio = []
 web-audio = ["audio", "web-canvas"]
 sdl-audio = ["audio", "sdl"]
@@ -267,6 +273,10 @@ wayland-server = "0.31"
 [[test]]
 name = "native_clipboard"
 harness = false
+
+[[test]]
+name = "preview"
+required-features = ["preview"]
 
 # Rasterize the scene within the desktop frame budget during interactive development.
 [profile.dev.package.mirui-sprite-stack]

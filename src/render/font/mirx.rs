@@ -107,6 +107,14 @@ impl MirxFontProvider {
     #[native(no_panic = "chunk is pre-filtered to ChunkType::FONT")]
     pub fn from_mirx(bytes: &'static [u8], limits: &PayloadLimits) -> Result<Self, MirxFontError> {
         let reader = mirx::Reader::open(bytes).map_err(|_| MirxFontError::Container)?;
+        Self::from_reader::<true>(reader, bytes, limits)
+    }
+
+    fn from_reader<const PREFLIGHT: bool>(
+        reader: mirx::Reader<'static>,
+        bytes: &'static [u8],
+        limits: &PayloadLimits,
+    ) -> Result<Self, MirxFontError> {
         let mut faces = reader
             .chunks()
             .filter(|chunk| chunk.chunk_type() == mirx::ChunkType::FONT);
@@ -118,8 +126,21 @@ impl MirxFontProvider {
             .font(limits)
             .map_err(MirxFontError::InvalidFace)?
             .expect("FONT filter");
-        face.preflight(limits).map_err(MirxFontError::InvalidFace)?;
+        if PREFLIGHT {
+            face.preflight(limits).map_err(MirxFontError::InvalidFace)?;
+        }
         Self::from_raw_view(face, face_id(bytes))
+    }
+
+    /// Opens the trusted embedded font without container/payload preflight.
+    #[cfg(feature = "embedded-font")]
+    pub(crate) fn from_embedded_mirx(
+        bytes: &'static [u8],
+        limits: &PayloadLimits,
+    ) -> Result<Self, MirxFontError> {
+        let reader = mirx::Reader::open_embedded_font_container(bytes)
+            .map_err(|_| MirxFontError::Container)?;
+        Self::from_reader::<false>(reader, bytes, limits)
     }
 
     /// Opens one standalone FONT payload whose backing storage is static.
@@ -347,10 +368,12 @@ impl FontProvider for MirxFontProvider {
         Some(GlyphId::new(self.face.face().default_glyph().get()))
     }
 
+    #[cfg(feature = "complex-shaping")]
     fn shaping_data(&self) -> Option<&[u8]> {
         self.face.shaping_data().map(|data| data.as_bytes())
     }
 
+    #[cfg(feature = "complex-shaping")]
     fn shape_into(
         &self,
         ppem: u16,
@@ -501,10 +524,12 @@ impl FontProvider for OwnedMirxFontProvider {
         Some(GlyphId::new(self.view().face().default_glyph().get()))
     }
 
+    #[cfg(feature = "complex-shaping")]
     fn shaping_data(&self) -> Option<&[u8]> {
         self.view().shaping_data().map(|data| data.as_bytes())
     }
 
+    #[cfg(feature = "complex-shaping")]
     fn shape_into(
         &self,
         ppem: u16,
@@ -691,6 +716,7 @@ fn face_metrics(face: FontView<'_>, requested_size: u16) -> FontMetrics {
     }
 }
 
+#[cfg(feature = "complex-shaping")]
 fn face_shape_into(
     id: FontFaceId,
     face: FontView<'_>,
@@ -793,6 +819,26 @@ impl Font {
             return Err(MirxFontError::InvalidSize);
         }
         let provider = MirxFontProvider::from_mirx_with_storage(bytes, limits, storage)?;
+        Ok(Self {
+            family: family.into(),
+            size,
+            provider: Rc::new(provider),
+        })
+    }
+}
+
+#[cfg(feature = "embedded-font")]
+impl Font {
+    pub(crate) fn from_embedded_mirx(
+        family: impl Into<Cow<'static, str>>,
+        size: u16,
+        bytes: &'static [u8],
+        limits: &PayloadLimits,
+    ) -> Result<Self, MirxFontError> {
+        if size == 0 {
+            return Err(MirxFontError::InvalidSize);
+        }
+        let provider = MirxFontProvider::from_embedded_mirx(bytes, limits)?;
         Ok(Self {
             family: family.into(),
             size,

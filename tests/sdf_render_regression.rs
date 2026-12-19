@@ -111,6 +111,7 @@ fn twelve_pixel_sample_exercises_enlarged_grayscale_glyphs() {
 }
 
 #[test]
+#[cfg(feature = "complex-shaping")]
 fn real_font_size_matrix_byte_hashes_are_stable() {
     for (size, expected) in [
         (10, 0x7d5e_bbf6_60e0_eb8e),

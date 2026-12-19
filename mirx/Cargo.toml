@@ -23,6 +23,9 @@ publish = true
 [features]
 default = []
 std = []
+# Allows crates to open trusted embedded containers without preflighting
+# critical payloads. Public strict Reader APIs remain unchanged.
+embedded-font = []
 
 [dependencies]
 ttf-parser = { version = "0.25.1", default-features = false, features = ["no-std-float"] }

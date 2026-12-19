@@ -1,9 +1,12 @@
 //! Borrowed MIRX FONT access for the renderer-neutral textflow pipeline.
 
 use textflow::shaping::{
-    FlowPoint, FontAccessError, FontId, FontMetrics, GlyphId, GlyphSource, ScriptProvider,
-    ScriptTypeface, ShapeError, ShapeRequest, ShapedGlyph, SimpleTypeface, Typeface,
+    FlowPoint, FontAccessError, FontId, FontMetrics, GlyphId, GlyphSource, ShapeError,
+    ShapeRequest, ShapedGlyph, SimpleTypeface, Typeface,
 };
+#[cfg(feature = "complex-shaping")]
+use textflow::shaping::{ScriptProvider, ScriptTypeface};
+#[cfg(feature = "complex-shaping")]
 use textflow::unicode::Script;
 
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +37,7 @@ impl<'a> MirxGlyphSource<'a> {
         MirxTypeface { source: self, ppem }
     }
 
+    #[cfg(feature = "complex-shaping")]
     const fn shaping_data(self) -> Option<::mirx::font::ShapingData<'a>> {
         self.face.shaping_data()
     }
@@ -95,7 +99,14 @@ impl Typeface for MirxTypeface<'_, '_> {
     }
 
     fn supports_complex_shaping(&self) -> bool {
-        self.source.shaping_data().is_some()
+        #[cfg(feature = "complex-shaping")]
+        {
+            self.source.shaping_data().is_some()
+        }
+        #[cfg(not(feature = "complex-shaping"))]
+        {
+            false
+        }
     }
 
     fn shape_into(
@@ -103,6 +114,7 @@ impl Typeface for MirxTypeface<'_, '_> {
         request: &ShapeRequest<'_>,
         output: &mut [ShapedGlyph],
     ) -> Result<usize, ShapeError> {
+        #[cfg(feature = "complex-shaping")]
         let count = match self.source.shaping_data() {
             Some(shaping)
                 if matches!(
@@ -123,6 +135,8 @@ impl Typeface for MirxTypeface<'_, '_> {
             Some(shaping) => crate::text::opentype::shape(self.source, shaping, request, output),
             None => SimpleTypeface::new(self.source).shape_into(request, output),
         }?;
+        #[cfg(not(feature = "complex-shaping"))]
+        let count = SimpleTypeface::new(self.source).shape_into(request, output)?;
         for glyph in &mut output[..count] {
             glyph.advance.x = self.scale(glyph.advance.x)?;
             glyph.advance.y = self.scale(glyph.advance.y)?;
@@ -310,13 +324,18 @@ fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use textflow::shaping::{ShapeRequest, TextRange, Typeface};
+    use textflow::shaping::Typeface;
+    #[cfg(feature = "complex-shaping")]
+    use textflow::shaping::{ShapeRequest, TextRange};
+    #[cfg(feature = "complex-shaping")]
     use textflow::{bidi::Direction, unicode::Script};
 
     const FONT: &[u8] = include_bytes!("../gallery/demos/assets/misans_ui.mirx");
     const ARABIC_FONT: &[u8] = include_bytes!("../gallery/demos/assets/typography_arabic.mirx");
+    #[cfg(feature = "complex-shaping")]
     const DEVANAGARI_FONT: &[u8] =
         include_bytes!("../gallery/demos/assets/typography_devanagari.mirx");
+    #[cfg(feature = "complex-shaping")]
     const THAI_FONT: &[u8] = include_bytes!("../gallery/demos/assets/typography_thai.mirx");
 
     fn source() -> MirxGlyphSource<'static> {
@@ -404,6 +423,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "complex-shaping")]
     fn shapes_mirx_cmap_hmtx_and_pair_positioning_into_caller_storage() {
         let source = source();
         let typeface = source.typeface(24);
@@ -429,6 +449,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "complex-shaping")]
     fn shapes_arabic_forms_marks_and_rtl_order_from_mirx() {
         let source = source_from(ARABIC_FONT, 18);
         let typeface = source.typeface(48);
@@ -458,6 +479,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "complex-shaping")]
     fn shapes_thai_marks_and_decomposition_from_mirx() {
         let source = source_from(THAI_FONT, 19);
         let typeface = source.typeface(48);
@@ -485,6 +507,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "complex-shaping")]
     fn shapes_thai_stacked_marks_from_mirx() {
         let source = source_from(THAI_FONT, 19);
         let typeface = source.typeface(48);
@@ -518,6 +541,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "complex-shaping")]
     fn shapes_devanagari_matra_and_conjuncts_from_mirx() {
         let source = source_from(DEVANAGARI_FONT, 20);
         let typeface = source.typeface(36);
