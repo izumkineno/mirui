@@ -620,6 +620,9 @@ pub(crate) fn software_selected(world: &World) -> bool {
 
 #[cfg_attr(feature = "perf", crate::trace_fn("text_input.native_state"))]
 pub(crate) fn native_state(world: &mut World, unavailable: u8) -> Option<TextInputState> {
+    if service(world).is_none() && focused(world).is_none() {
+        return None;
+    }
     super::lifecycle::prepare(world);
     if service(world).is_none() {
         let entity = focused(world)?;

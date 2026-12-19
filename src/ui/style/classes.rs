@@ -717,6 +717,12 @@ pub(crate) fn resume_class_reconciliation(world: &mut World, entity: Entity) {
     }
 }
 
+pub(crate) fn has_pending(world: &World) -> bool {
+    world.resource::<StyleSheet>().is_some_and(|sheet| {
+        sheet.rules_pending || sheet.rules_changed || !sheet.members_pending.is_empty()
+    })
+}
+
 pub(crate) fn reconcile_classes(world: &mut World) {
     let Some(sheet) = world.resource::<StyleSheet>() else {
         return;

@@ -1059,7 +1059,7 @@ pub(crate) fn try_collect_dirty_regions_into(
     if layout_recomputed || text_changed {
         ui::view::ViewRegistry::invalidate_queries(world);
     }
-    if prepare_outputs {
+    if prepare_outputs && (text_changed || layout_recomputed) {
         if let Err(failure) = publish_text_geometry(world, &snapshot.entities) {
             world.put_resource_box(snapshot);
             record_text_layout_failure(world, root, failure);

@@ -33,6 +33,7 @@ struct HitTestGeometry {
     revision: u64,
     layout_revision: u64,
     visual_revision: u64,
+    gate_key: u64,
     preparation_blocked: bool,
     entries: Vec<HitGeometry>,
 }
@@ -119,6 +120,22 @@ pub(super) fn geometry_viewport(world: &World) -> Option<(Entity, u16, u16)> {
 pub(crate) fn prepare_geometry_tracking(world: &mut World) {
     world.watch_component_revision::<crate::ui::dirty::Dirty>();
     world.watch_component_revision::<crate::ui::dirty::VisualDirty>();
+    // Every component read by `collect_geometry` must be watched, or its
+    // revision reads back as a constant 0 and the geometry gate below can
+    // false-hit on stale entries.
+    world.watch_component_revision::<crate::ui::visibility::HitTarget>();
+    world.watch_component_revision::<crate::ui::visibility::IgnoreHitTest>();
+    world.watch_component_revision::<crate::anim::property::presence::Exiting>();
+    world.watch_component_revision::<crate::input::event::scroll::ScrollOffset>();
+    world.watch_component_revision::<crate::types::Transform>();
+    world.watch_component_revision::<crate::types::Transform3D>();
+    world.watch_component_revision::<crate::ui::widgets::transform::WidgetTransform>();
+    world.watch_component_revision::<crate::ui::widgets::transform_3d::WidgetTransform3D>();
+    world.watch_component_revision::<crate::ui::widgets::transform_3d::TransformOrigin>();
+    world.watch_component_revision::<crate::ui::Hidden>();
+    world.watch_component_revision::<crate::ui::branch::CachedBranchVisibility>();
+    world.watch_component_revision::<crate::ui::Style>();
+    world.watch_component_revision::<crate::ui::widgets::follow_bounds::FollowBounds>();
 }
 
 pub(crate) fn set_preparation_blocked(world: &mut World, blocked: bool) {
@@ -262,6 +279,38 @@ fn collect_geometry(
 
 /// Refresh retained input geometry from the layout snapshot produced in the
 /// same pass. The backing allocation is cleared and reused.
+fn layout_rect_hash(node: &crate::ui::layout::LayoutNode) -> u64 {
+    fn mix(h: u64, v: u64) -> u64 {
+        (h ^ v.wrapping_add(0x9e37_79b9_7f4a_7c15))
+            .rotate_left(27)
+            .wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+    fn walk(node: &crate::ui::layout::LayoutNode, h: &mut u64, depth: u64) {
+        *h = mix(*h, depth);
+        match node.entity {
+            Some(entity) => {
+                *h = mix(*h, u64::from(entity.id));
+                *h = mix(*h, u64::from(entity.generation));
+            }
+            None => *h = mix(*h, u64::MAX),
+        }
+        for v in [
+            node.rect.x.to_bits(),
+            node.rect.y.to_bits(),
+            node.rect.w.to_bits(),
+            node.rect.h.to_bits(),
+        ] {
+            *h = mix(*h, v as u64);
+        }
+        for child in &node.children {
+            walk(child, h, depth + 1);
+        }
+    }
+    let mut h = 0xcbf2_9ce4_8422_2325;
+    walk(node, &mut h, 0);
+    h
+}
+
 pub(crate) fn update_hit_test_geometry(
     world: &mut World,
     root: Entity,
@@ -272,6 +321,25 @@ pub(crate) fn update_hit_test_geometry(
     subtree_end: &dyn Fn(usize) -> Option<usize>,
 ) {
     prepare_geometry_tracking(world);
+    let mut gate_key = layout_rect_hash(layout_tree);
+    for value in [
+        world.component_membership_revision::<crate::ui::visibility::HitTarget>(),
+        world.component_membership_revision::<crate::ui::visibility::IgnoreHitTest>(),
+        world.component_membership_revision::<crate::anim::property::presence::Exiting>(),
+        world.component_revision::<crate::input::event::scroll::ScrollOffset>(),
+        world.component_revision::<crate::types::Transform>(),
+        world.component_revision::<crate::types::Transform3D>(),
+        world.component_revision::<crate::ui::widgets::transform::WidgetTransform>(),
+        world.component_revision::<crate::ui::widgets::transform_3d::WidgetTransform3D>(),
+        world.component_revision::<crate::ui::widgets::transform_3d::TransformOrigin>(),
+        world.component_revision::<crate::ui::Hidden>(),
+        world.component_revision::<crate::ui::branch::CachedBranchVisibility>(),
+        world.component_revision::<crate::ui::Style>(),
+        world.component_revision::<crate::ui::widgets::follow_bounds::FollowBounds>(),
+        crate::ui::widgets::follow_bounds::clip_revision(world),
+    ] {
+        gate_key = gate_key.wrapping_add(value).wrapping_mul(0x1000_0000_01b3);
+    }
     let mut geometry = world
         .take_resource_box::<HitTestGeometry>()
         .unwrap_or_default();
@@ -291,6 +359,12 @@ pub(crate) fn update_hit_test_geometry(
         if changed {
             geometry.revision = geometry.revision.wrapping_add(1);
         }
+        world.put_resource_box(geometry);
+        return;
+    }
+    if geometry.gate_key == gate_key && geometry.matches(root, logical_w, logical_h) {
+        geometry.layout_revision = world.component_revision::<crate::ui::dirty::Dirty>();
+        geometry.visual_revision = world.component_revision::<crate::ui::dirty::VisualDirty>();
         world.put_resource_box(geometry);
         return;
     }
@@ -327,6 +401,7 @@ pub(crate) fn update_hit_test_geometry(
     geometry.logical_h = logical_h;
     geometry.layout_revision = world.component_revision::<crate::ui::dirty::Dirty>();
     geometry.visual_revision = world.component_revision::<crate::ui::dirty::VisualDirty>();
+    geometry.gate_key = gate_key;
     if geometry_changed {
         geometry.revision = geometry.revision.wrapping_add(1);
     }
@@ -806,6 +881,37 @@ mod tests {
         assert_eq!(
             hit_test(&world, root, 44.into(), 4.into(), 128, 128),
             Some(target)
+        );
+    }
+
+    #[test]
+    fn layout_rect_move_busts_the_geometry_gate() {
+        let mut world = World::new();
+        let root = world.spawn_empty();
+        world.insert(root, Widget::default());
+        world.insert(root, fixed_style(32, 24));
+        world.insert(root, HitTarget);
+        let mut node = LayoutNode::new(LayoutStyle::default());
+        node.entity = Some(root);
+        node.rect = Rect::new(0, 0, 32, 24);
+
+        update_hit_test_geometry(&mut world, root, 128, 128, &node, &[root], &|_| None);
+        assert_eq!(hit_test(&world, root, 4.into(), 4.into(), 128, 128), Some(root));
+        let revision = geometry_revision(&world);
+
+        // Identical inputs: gate hit, retained geometry untouched.
+        update_hit_test_geometry(&mut world, root, 128, 128, &node, &[root], &|_| None);
+        assert_eq!(geometry_revision(&world), revision);
+
+        // A rect move changes only the layout hash in the gate key: the
+        // retained geometry must be rebuilt at the new rect.
+        node.rect = Rect::new(40, 40, 32, 24);
+        update_hit_test_geometry(&mut world, root, 128, 128, &node, &[root], &|_| None);
+        assert_ne!(geometry_revision(&world), revision);
+        assert_eq!(hit_test(&world, root, 4.into(), 4.into(), 128, 128), None);
+        assert_eq!(
+            hit_test(&world, root, 44.into(), 44.into(), 128, 128),
+            Some(root)
         );
     }
 }

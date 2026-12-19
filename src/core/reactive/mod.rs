@@ -132,6 +132,7 @@ struct Reactive {
     next_paint_scope: u64,
     model_visual_subscriptions: usize,
     dirty_effects: VecDeque<PendingEffect>,
+    epoch: u64,
     effects: BTreeMap<EffectId, Rc<RefCell<EffectInner>>>,
     unbound_effects: usize,
     effect_index: EffectIndex,
@@ -160,6 +161,7 @@ impl Reactive {
             next_paint_scope: 1,
             model_visual_subscriptions: 0,
             dirty_effects: VecDeque::new(),
+            epoch: 0,
             effects: BTreeMap::new(),
             unbound_effects: 0,
             effect_index: EffectIndex::new(),
@@ -408,6 +410,7 @@ fn enqueue_widget(owner: Option<WorldId>, entity: Entity) {
     with_reactive(|r| {
         if !r.dirty_widgets.contains(&(owner, entity)) {
             r.dirty_widgets.push_back((owner, entity));
+            r.epoch = r.epoch.wrapping_add(1);
         }
     });
 }
@@ -417,6 +420,7 @@ fn enqueue_visual_widget(owner: Option<WorldId>, entity: Entity) {
         let ready = VisualInvalidation::ready(owner, entity);
         if !r.dirty_visual_widgets.contains(&ready) {
             r.dirty_visual_widgets.push_back(ready);
+            r.epoch = r.epoch.wrapping_add(1);
         }
     });
 }
@@ -442,6 +446,9 @@ impl PaintWake {
 
     pub(crate) fn register(&self, parent: &core::task::Waker) {
         self.0.register(parent);
+    }
+    pub(crate) fn is_ready(&self) -> bool {
+        self.0.is_ready()
     }
 }
 
@@ -495,6 +502,7 @@ impl PaintRequestScope {
                 return false;
             }
             r.dirty_visual_widgets.push_back(pending);
+            r.epoch = r.epoch.wrapping_add(1);
             true
         })
     }
@@ -524,6 +532,7 @@ impl PaintRequestScope {
             }) {
                 if condition == PaintRequestCondition::Always {
                     existing.condition = PaintRequestCondition::Always;
+                    r.epoch = r.epoch.wrapping_add(1);
                 }
                 return true;
             }
@@ -531,6 +540,7 @@ impl PaintRequestScope {
                 return false;
             }
             r.dirty_visual_widgets.push_back(pending);
+            r.epoch = r.epoch.wrapping_add(1);
             true
         })
     }
@@ -590,6 +600,7 @@ fn enqueue_effect(id: EffectId) {
         let transition = r.transition_override();
         if let Some(effect) = r.effects.get(&id) {
             PendingEffect::enqueue(&mut r.dirty_effects, id, &effect.borrow(), transition);
+            r.epoch = r.epoch.wrapping_add(1);
         }
     });
 }
@@ -677,6 +688,7 @@ fn publish_graph_source(source: SourceKey) {
                             &inner.borrow(),
                             transition,
                         );
+                        r.epoch = r.epoch.wrapping_add(1);
                     }
                 }
                 Subscriber::Widget(entity) => {
@@ -686,6 +698,7 @@ fn publish_graph_source(source: SourceKey) {
                     };
                     if !r.dirty_widgets.contains(&(owner, entity)) {
                         r.dirty_widgets.push_back((owner, entity));
+                        r.epoch = r.epoch.wrapping_add(1);
                     }
                 }
                 Subscriber::VisualWidget(entity) => {
@@ -696,6 +709,7 @@ fn publish_graph_source(source: SourceKey) {
                     let ready = VisualInvalidation::ready(owner, entity);
                     if !r.dirty_visual_widgets.contains(&ready) {
                         r.dirty_visual_widgets.push_back(ready);
+                        r.epoch = r.epoch.wrapping_add(1);
                     }
                 }
                 Subscriber::Computed(_) => unreachable!("computed filtered from graph queue"),

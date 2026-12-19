@@ -118,6 +118,7 @@ pub fn view() -> View {
 
 fn prepare(world: &mut World, entity: Entity) -> bool {
     world.watch_component_revision::<FollowBounds>();
+    world.watch_component_revision::<FollowState>();
     world.watch_component_revision::<Parent>();
     let mut changed = motion::prepare(world, entity);
     if !world.has::<FollowState>(entity) {
@@ -151,6 +152,14 @@ pub(crate) fn clip(world: &World, entity: Entity) -> Option<Rect> {
         .get::<FollowState>(entity)?
         .geometry
         .map(|geometry| geometry.clip)
+}
+
+/// Revision of `FollowState` writes, for consumers (hit-test geometry)
+/// that cache values derived from `clip` and must miss on state changes.
+/// Reads as 0 until `prepare` watches the type, in which case no follower
+/// clip is cached anywhere either.
+pub(crate) fn clip_revision(world: &World) -> u64 {
+    world.component_revision::<FollowState>()
 }
 
 pub(crate) fn layout_style(world: &World, entity: Entity, layout: &mut LayoutStyle) {

@@ -541,6 +541,12 @@ impl PropertyAnimationPool {
         }
     }
 
+    pub(crate) fn has_pending_enters(world: &World) -> bool {
+        world
+            .resource::<Self>()
+            .is_some_and(|pool| !pool.pending_enters.is_empty())
+    }
+
     pub(crate) fn flush_pending_enters(world: &mut World) {
         if world
             .resource::<Self>()

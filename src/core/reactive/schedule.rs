@@ -87,6 +87,10 @@ pub(crate) fn sort_effect_queue(
     });
 }
 
+pub(crate) fn epoch() -> u64 {
+    with_reactive(|r| r.epoch)
+}
+
 #[cfg_attr(feature = "perf", crate::trace_fn("reactive.flush"))]
 pub(crate) fn flush(
     world: &mut World,
@@ -152,6 +156,7 @@ pub(crate) fn flush(
                     let effect = r.effects.get(&id)?.borrow();
                     if effect.owner_world.is_some_and(|owner| owner != world_id) {
                         r.dirty_effects.push_back(entry);
+                        r.epoch = r.epoch.wrapping_add(1);
                         return None;
                     }
                     effect.queued.set(false);
@@ -226,6 +231,7 @@ pub(crate) fn wake_entity_effects(
                     let effect = runtime.effects[&id].borrow();
                     if accepts(effect.role) {
                         PendingEffect::enqueue(&mut runtime.dirty_effects, id, &effect, transition);
+                        runtime.epoch = runtime.epoch.wrapping_add(1);
                     }
                 }
             }
@@ -243,6 +249,7 @@ pub(crate) fn wake_entity_effects(
                 && effect.owner_entity.is_some_and(&contains)
             {
                 PendingEffect::enqueue(&mut runtime.dirty_effects, id, &effect, transition);
+                runtime.epoch = runtime.epoch.wrapping_add(1);
             }
         }
     });

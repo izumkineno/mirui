@@ -72,11 +72,43 @@ pub use scope::UiScope;
 pub use state::{InteractionState, UserState};
 pub use style::{ClassList, FontSize, StylePreset, StyleSheet, StyleSheetPlugin, Typography};
 
+#[derive(Clone, Copy)]
+struct FlushMemo {
+    key: Option<(u64, bool, bool, bool)>,
+}
+
+fn flush_key(world: &crate::ecs::World) -> (u64, bool, bool, bool) {
+    (
+        crate::core::reactive::schedule::epoch(),
+        world
+            .resource::<alloc::rc::Rc<crate::core::reactive::PaintWake>>()
+            .is_some_and(|wake| wake.is_ready()),
+        style::classes::has_pending(world),
+        crate::anim::PropertyAnimationPool::has_pending_enters(world),
+    )
+}
+
 pub(crate) fn flush_bindings(world: &mut crate::ecs::World) {
+    let key = flush_key(world);
+    if let Some(memo) = world.resource_mut::<FlushMemo>() {
+        if memo.key == Some(key) {
+            return;
+        }
+    } else {
+        world.insert_resource(FlushMemo { key: None });
+    }
     bindings::flush_signal_dirty(world);
     style::reconcile_classes(world);
     crate::anim::PropertyAnimationPool::flush_pending_enters(world);
+    let key = flush_key(world);
+    if let Some(memo) = world.resource_mut::<FlushMemo>() {
+        memo.key = Some(key);
+    }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/ui/idle_early_out_tests.rs"]
+mod idle_early_out_tests;
 pub use theme::{
     ColorToken, ColorTokenKey, Theme, ThemeCatalog, ThemeError, ThemeSource, ThemedColor,
 };

@@ -51,6 +51,9 @@ impl<const N: usize> WakeSet<N> {
             core::mem::replace(&mut self.state().0.borrow(cs).borrow_mut().ready, false)
         })
     }
+    pub fn is_ready(&self) -> bool {
+        critical_section::with(|cs| self.state().0.borrow(cs).borrow().ready)
+    }
 
     pub fn register(&self, parent: &Waker) -> &Waker {
         if parent.will_wake(&self.waker) {
