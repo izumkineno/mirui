@@ -167,3 +167,26 @@ app.add_plugin(
 );
 app.add_plugin(InputFeedbackPlugin::new());
 ```
+
+## 已知优化点 {#known-optimization-opportunities}
+
+以下条目是已测量的优化机会，尚非已发布功能。证据来自 `perf_bench` gallery 示例（`--features perf`，800×600，宿主机，opt-level 3）与 riscv32imc `no-default-features` 的 `.text` 审计；ESP32-S3 数字为按宿主标量成本 15–30× 缩放的估算，并非上板实测。像素填充不是瓶颈（1000 控件 `no_image` 场景中 `sw.fill_aligned` 宿主约 87ns/次）；剩余开销集中在结构性与每实体固定成本上。
+
+### 结构性
+
+1. **条带（行缓冲）渲染表面。** `FramebufSurface`（`src/surface/framebuf.rs`）整帧常驻——240×240 RGB565 为 112.5KiB、480×320 为 300KiB——脏像素先写入帧缓冲、flush 时再读回。参照 Slint 的 `MinimalSoftwareWindow` 做条带表面（按水平条带渲染脏矩形并逐条发出）可去掉常驻整帧与一遍脏像素访存（ESP32-S3 全屏重绘估算省 1–3ms）。这是把 480×320 拉回内部 SRAM 的唯一改动。
+2. **每实体视图分发为 O(已注册视图类型数)。** 绘制循环（`src/ui/render_system/paint.rs`，span `draw.view_dispatch`）在 prepared 匹配未生效时，对每个实体遍历 `ViewRegistry::paint_at` 并用 `has_type_ref` 过滤。宿主成本 368–855ns/实体，是 `perf_bench` 场景中最大的绘制开销。按实体组件签名缓存匹配视图列表（archetype 级 memo），或强制走 prepared 路径。
+3. **`layout.build_tree` 每次布局都重建整棵树。** 布局快照（`src/ui/render_system/layout_snapshot.rs`）每次求解都从 ECS 全量重组：1000 控件场景宿主 34µs，占 `frame.layout` 82µs 的四成。按层级拓扑 revision 缓存快照结构，叶子改动不重建整棵树；`SolveScope` 本身已能缩小求解范围。
+
+### 热路径
+
+4. **ClipMask 面板按整屏宽分配。** 裁剪 alpha 面板（`src/render/backends/sw/path.rs`）stride 取整屏宽、与裁剪区域大小无关，嵌套裁剪每层还要付一次整面板 `min()` 合并扫描。把面板裁到裁剪边界内。
+5. **图片每帧重复解析。** 每图每帧执行 `image.resolve` + `image.rc_drop` + 条目 clone（宿主约 66–100ns/图）。在 prepared paint 中缓存已解析纹理，变更时失效。
+6. **格式化机器被链接进 `no_std` 构建。** riscv32imc no-default-features 的 `.text` 审计中 `api::fmt::write_with` 是最大单符号（13.9KiB）。把 `Display`/格式化路径按 `std`/log 特性门控，MCU 构建即可整段裁掉。
+
+### 链接期与流程
+
+- **DMA 重叠。** 条带表面配合双缓冲分条，可让 QSPI DMA 传输与下一条渲染重叠，藏起全屏重绘的大部分传输时间。
+- **mirx 链接图门禁。** mirx 的 `.text` 约 396KiB，静态 UI 固件靠链接器 GC 丢弃。CI 应断言示例固件的链接 map 中不出现 `mirx`/`scene::replay` 符号，把"应当被 GC"变为"验证被 GC"。
+- **Xtensa 门禁。** 现有 size-gate 只盯 riscv32imc。补一个 esp32s3 的体积/性能冒烟（走 `perf` 通道）并公布数字；没有基线，后续优化无法防回归。
+- **空闲早退。** `try_step` 在无任何变化时仍走系统链与脏收集。用 revision 门控跳过（无输入事件且脏 revision 未变），收益虽小但改动便宜。

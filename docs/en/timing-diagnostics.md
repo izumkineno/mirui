@@ -198,3 +198,26 @@ app.add_plugin(
 );
 app.add_plugin(InputFeedbackPlugin::new());
 ```
+
+## Known optimization opportunities {#known-optimization-opportunities}
+
+The items below are measured opportunities, not shipped features. Evidence comes from the `perf_bench` gallery example (`--features perf`, 800×600, host, opt-level 3) and a riscv32imc `no-default-features` `.text` audit; ESP32-S3 figures are estimates scaled 15–30× from host scalar costs, not on-device measurements. Pixel filling is not the bottleneck (`sw.fill_aligned` ≈ 87ns per call on host in the 1000-widget `no_image` scene); the remaining costs are structural or per-entity fixed overhead.
+
+### Structural
+
+1. **Strip (line-buffer) surface.** `FramebufSurface` (`src/surface/framebuf.rs`) keeps the whole frame resident — 240×240 RGB565 is 112.5KiB, 480×320 is 300KiB — and dirty pixels are written to the framebuffer and read back at flush. A strip surface that renders dirty rects in horizontal bands (cf. Slint's `MinimalSoftwareWindow`) removes the resident frame and one full pass over dirty pixels (estimated 1–3ms per full redraw on ESP32-S3). This is the only change that brings 480×320 into internal SRAM.
+2. **Per-entity view dispatch is O(registered view types).** The paint loop (`src/ui/render_system/paint.rs`, span `draw.view_dispatch`) walks `ViewRegistry::paint_at` for every entity and filters with `has_type_ref`, unless prepared matching applies. Host cost is 368–855ns per entity — the largest draw cost in the `perf_bench` scenes. Cache the matching view list per entity component signature (archetype-level memo) or always take the prepared path.
+3. **`layout.build_tree` rebuilds the tree every layout pass.** The layout snapshot (`src/ui/render_system/layout_snapshot.rs`) is rebuilt from ECS on each solve: host 34µs of the 82µs `frame.layout` in the 1000-widget scene. Cache snapshot topology keyed by hierarchy revision so leaf changes do not rebuild the whole tree; `SolveScope` already narrows the solve itself.
+
+### Hot paths
+
+4. **ClipMask panels are full-width.** The clip alpha panel (`src/render/backends/sw/path.rs`) uses the full target width as stride regardless of clip size, and nested clips pay a full-panel `min()` merge per level. Crop the panel to the clip bounds.
+5. **Images re-resolve every frame.** `image.resolve` + `image.rc_drop` + entry clone run per image per frame (≈66–100ns per image on host). Cache the resolved texture in prepared paint and invalidate on change.
+6. **Formatting machinery is linked into `no_std` builds.** `api::fmt::write_with` is the largest single symbol (13.9KiB) in the riscv32imc no-default-features `.text` audit. Gate `Display`/format paths behind `std`/log features so MCU builds drop the machinery entirely.
+
+### Link-time and process
+
+- **DMA overlap.** With a strip surface, double-buffered strips overlap QSPI DMA transfer with rendering the next strip, hiding most of the full-redraw transfer time.
+- **Link-map gate for mirx.** mirx contributes ≈396KiB of `.text` and static-UI firmware relies on linker GC to drop it. CI should assert example firmware maps contain no `mirx`/`scene::replay` symbols, turning "expected to be GC'd" into "verified GC'd".
+- **Xtensa gate.** The existing size gate targets riscv32imc only. Add an esp32s3 size/performance smoke run over the `perf` channel and publish the numbers; without a baseline, later optimizations cannot be regression-checked.
+- **Idle early-out.** `try_step` walks the system chain and dirty collection even when nothing changed. A revision-gated skip (no input events and unchanged dirty revision) saves idle power; the gain is small but the change is cheap.
