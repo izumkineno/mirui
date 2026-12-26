@@ -246,6 +246,14 @@ trait ComponentStorage: Any {
     fn contains_entity(&self, entity: Entity) -> bool;
     fn is_empty(&self) -> bool;
     fn entities(&self) -> &[Entity];
+    #[cfg(feature = "diagnostics")]
+    fn live_bytes(&self) -> usize {
+        0
+    }
+    #[cfg(feature = "diagnostics")]
+    fn capacity_bytes(&self) -> usize {
+        0
+    }
     #[cfg(feature = "std")]
     fn type_name(&self) -> &'static str;
 }
@@ -269,6 +277,16 @@ impl<T: 'static> ComponentStorage for SparseSet<T> {
 
     fn entities(&self) -> &[Entity] {
         self.entities()
+    }
+
+    #[cfg(feature = "diagnostics")]
+    fn live_bytes(&self) -> usize {
+        self.live_bytes()
+    }
+
+    #[cfg(feature = "diagnostics")]
+    fn capacity_bytes(&self) -> usize {
+        self.capacity_bytes()
     }
 
     #[cfg(feature = "std")]
@@ -298,6 +316,79 @@ pub(crate) fn short_type_name(type_path: &'static str) -> &'static str {
     match head.rfind("::") {
         Some(pos) => &head[pos + 2..],
         None => head,
+    }
+}
+
+#[cfg(feature = "diagnostics")]
+/// Capacity accounting for one component storage (diagnostics).
+///
+/// `live_bytes` counts stored payloads; `capacity_bytes` counts the
+/// retained backing Vecs (sparse index + dense list + payload), which is
+/// what the heap actually holds — storages never shrink.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StorageStats {
+    /// Exact ECS component `TypeId`.
+    pub type_id: TypeId,
+    /// Full Rust type path; only present with the `std` feature so
+    /// `no_std` MCU builds pay zero binary size for type-name strings.
+    #[cfg(feature = "std")]
+    pub type_name: &'static str,
+    /// Live entries in the storage.
+    pub entries: usize,
+    /// Payload bytes of live entries.
+    pub live_bytes: usize,
+    /// Bytes retained at current Vec capacities.
+    pub capacity_bytes: usize,
+}
+
+impl World {
+    /// Number of currently alive entities.
+    #[cfg(feature = "diagnostics")]
+    pub fn alive_entity_count(&self) -> usize {
+        self.allocator.live_count()
+    }
+
+    /// Per-component storage accounting, largest retained capacity
+    /// first. Dynamic components are not included.
+    #[cfg(feature = "diagnostics")]
+    pub fn storage_snapshot(&self) -> alloc::vec::Vec<StorageStats> {
+        let mut out: alloc::vec::Vec<StorageStats> = self
+            .storages
+            .iter()
+            .map(|(&type_id, storage)| {
+                #[cfg(feature = "std")]
+                {
+                    StorageStats {
+                        type_id,
+                        type_name: storage.type_name(),
+                        entries: storage.entities().len(),
+                        live_bytes: storage.live_bytes(),
+                        capacity_bytes: storage.capacity_bytes(),
+                    }
+                }
+                #[cfg(not(feature = "std"))]
+                {
+                    StorageStats {
+                        type_id,
+                        entries: storage.entities().len(),
+                        live_bytes: storage.live_bytes(),
+                        capacity_bytes: storage.capacity_bytes(),
+                    }
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| b.capacity_bytes.cmp(&a.capacity_bytes));
+        out
+    }
+
+    /// Total bytes retained by all component storages at current
+    /// capacity.
+    #[cfg(feature = "diagnostics")]
+    pub fn total_storage_capacity_bytes(&self) -> usize {
+        self.storages
+            .values()
+            .map(|storage| storage.capacity_bytes())
+            .sum()
     }
 }
 

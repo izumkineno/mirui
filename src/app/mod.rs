@@ -9,6 +9,10 @@ pub mod plugin;
 pub mod plugins;
 mod runner;
 mod timing;
+#[cfg(feature = "diagnostics")]
+pub mod diagnostics;
+#[cfg(feature = "diagnostics")]
+pub use diagnostics::DiagnosticsSnapshot;
 
 #[cfg(test)]
 use crate::ecs::{FrameOperation, FramePhase, TimingOutcome};

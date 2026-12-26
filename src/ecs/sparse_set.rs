@@ -145,6 +145,21 @@ impl<T> SparseSet<T> {
         self.data.reserve(additional);
     }
 
+    /// Bytes retained by this set's three Vecs at current capacity
+    /// (sparse index + dense entity list + payload data).
+    #[cfg(feature = "diagnostics")]
+    pub(crate) fn capacity_bytes(&self) -> usize {
+        self.sparse.capacity() * core::mem::size_of::<Option<DenseIndex>>()
+            + self.dense.capacity() * core::mem::size_of::<Entity>()
+            + self.data.capacity() * core::mem::size_of::<T>()
+    }
+
+    /// Live payload bytes (one `T` per stored entry).
+    #[cfg(feature = "diagnostics")]
+    pub(crate) fn live_bytes(&self) -> usize {
+        self.data.len() * core::mem::size_of::<T>()
+    }
+
     /// Prepare a single insertion without publishing a sparse entry. Large
     /// payloads grow by half to keep the old and new buffers in RAM together.
     pub(crate) fn try_reserve_insert(
